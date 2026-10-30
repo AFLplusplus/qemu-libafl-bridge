@@ -189,14 +189,17 @@ void libafl_qemu_trigger_breakpoint(CPUState* cpu)
     libafl_exit_request_breakpoint(cpu, cc->get_pc(cpu));
 }
 
-void libafl_exit_signal_vm_start(void)
+void libafl_exit_signal_vm_start(CPUState* cpu)
 {
     last_exit_reason.cpu = NULL;
+    expected_exit = false;
 
     LibAFLThreadInformation *info;
     QTAILQ_FOREACH(info, &libafl_thread_info_list_head, next) {
-        info->exit_reason->cpu = NULL;
-        *(info->expected_exit) = false;
+        if (cpu == NULL || cpu->cpu_index == info->id) {
+            info->exit_reason->cpu = NULL;
+            *(info->expected_exit) = false;
+        }
     }
 }
 

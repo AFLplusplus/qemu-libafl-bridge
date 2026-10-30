@@ -40,7 +40,7 @@ void cpu_loop(CPUHexagonState *env)
 
 //// --- Begin LibAFL code ---
 
-    libafl_exit_signal_vm_start();
+    libafl_exit_signal_vm_start(cs);
 
 //// --- End LibAFL code ---
 

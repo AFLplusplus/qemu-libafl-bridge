@@ -78,7 +78,7 @@ void libafl_thread_info_list_remove(void);
 // Will return NULL if there was no exit expected.
 CPUState* libafl_last_exit_cpu(void);
 
-void libafl_exit_signal_vm_start(void);
+void libafl_exit_signal_vm_start(CPUState* cpu);
 bool libafl_exit_asap(void);
 void libafl_sync_exit_cpu(void);
 

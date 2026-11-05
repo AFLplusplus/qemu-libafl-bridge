@@ -66,12 +66,19 @@ int libafl_qemu_set_breakpoint(vaddr pc);
 int libafl_qemu_remove_breakpoint(vaddr pc);
 void libafl_qemu_trigger_breakpoint(CPUState* cpu);
 void libafl_qemu_breakpoint_run(vaddr pc_next);
+#ifdef CONFIG_USER_ONLY
+int libafl_qemu_run_single_cpu(CPUState* cpu);
+
+void libafl_thread_info_list_init(void);
+void libafl_thread_info_list_add(void);
+void libafl_thread_info_list_remove(void);
+#endif
 
 // Only makes sense to call if an exit was expected
 // Will return NULL if there was no exit expected.
 CPUState* libafl_last_exit_cpu(void);
 
-void libafl_exit_signal_vm_start(void);
+void libafl_exit_signal_vm_start(CPUState* cpu);
 bool libafl_exit_asap(void);
 void libafl_sync_exit_cpu(void);
 

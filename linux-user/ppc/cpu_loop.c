@@ -78,7 +78,7 @@ void cpu_loop(CPUPPCState *env)
     target_ulong ret;
 
 //// --- Begin LibAFL code ---
-    libafl_exit_signal_vm_start();
+    libafl_exit_signal_vm_start(cs);
 //// --- End LibAFL code ---
 
     for(;;) {

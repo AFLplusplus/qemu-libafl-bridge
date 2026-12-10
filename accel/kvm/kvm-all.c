@@ -3255,6 +3255,7 @@ int kvm_cpu_exec(CPUState *cpu)
         switch (run->exit_reason) {
         case KVM_EXIT_IO:
             /* Called outside BQL */
+#ifdef TARGET_I386
             if (run->io.port == 0xFF00) {
                 struct kvm_regs regs;
                 ioctl(cpu->kvm_fd, KVM_GET_REGS, &regs);
@@ -3262,16 +3263,29 @@ int kvm_cpu_exec(CPUState *cpu)
                 libafl_exit_request_custom_insn(cpu, regs.rip, LIBAFL_CUSTOM_INSN_NYX);
                 ret = -1;
             } else {
+#endif
                 kvm_handle_io(run->io.port, attrs,
                             (uint8_t *)run + run->io.data_offset,
                             run->io.direction,
                             run->io.size,
                             run->io.count);
                 ret = 0;
+#ifdef TARGET_I386
             }
+#endif
             break;
         case KVM_EXIT_MMIO:
             /* Called outside BQL */
+#ifdef TARGET_AARCH64
+            if (run->mmio.is_write && run->mmio.phys_addr == 0x090f0000ULL) {
+                kvm_cpu_synchronize_state(cpu);
+                /* Exits into LibAFL QEMU so that the NYX command handlers execute */
+                libafl_exit_request_custom_insn(cpu, cpu->cc->get_pc(cpu),
+                                                LIBAFL_CUSTOM_INSN_NYX);
+                ret = -1;
+                break;
+            }
+#endif
             address_space_rw(&address_space_memory,
                              run->mmio.phys_addr, attrs,
                              run->mmio.data,

@@ -2301,6 +2301,14 @@ static vaddr aarch64_untagged_addr(CPUState *cs, vaddr x)
 #else
 #include "hw/core/sysemu-cpu-ops.h"
 
+static hwaddr arm_cpu_get_paging_id(const CPUState *cs)
+{
+    const ARMCPU *cpu = ARM_CPU(cs);
+    const CPUARMState *env = &cpu->env;
+
+    return env->cp15.ttbr1_el[1] ? env->cp15.ttbr1_el[1] : env->cp15.ttbr0_el[1];
+}
+
 static const struct SysemuCPUOps arm_sysemu_ops = {
     .has_work = arm_cpu_has_work,
     .get_phys_page_attrs_debug = arm_cpu_get_phys_page_attrs_debug,
@@ -2309,6 +2317,7 @@ static const struct SysemuCPUOps arm_sysemu_ops = {
     .write_elf64_note = arm_cpu_write_elf64_note,
     .virtio_is_big_endian = arm_cpu_virtio_is_big_endian,
     .legacy_vmsd = &vmstate_arm_cpu,
+    .get_paging_id = arm_cpu_get_paging_id,
 };
 #endif
 

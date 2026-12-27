@@ -34,6 +34,7 @@ struct libafl_cmp_hook {
 };
 
 void libafl_gen_cmp(vaddr pc, TCGv op0, TCGv op1, MemOp ot);
+void libafl_gen_cmp_i32(vaddr pc, TCGv_i32 op0, TCGv_i32 op1, MemOp ot);
 size_t libafl_add_cmp_hook(libafl_cmp_gen_cb gen_cb,
                            libafl_cmp_exec1_cb exec1_cb,
                            libafl_cmp_exec2_cb exec2_cb,

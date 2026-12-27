@@ -23,16 +23,9 @@
 #include "insn.h"
 #include "printinsn.h"
 #include "mmvec/decode_ext_mmvec.h"
+#include "hlx/decode_ext_hlx.h"
 
 #define fZXTN(N, M, VAL) ((VAL) & ((1LL << (N)) - 1))
-
-enum {
-    EXT_IDX_noext = 0,
-    EXT_IDX_noext_AFTER = 4,
-    EXT_IDX_mmvec = 4,
-    EXT_IDX_mmvec_AFTER = 8,
-    XX_LAST_EXT_IDX
-};
 
 /*
  *  Certain operand types represent a non-contiguous set of values.
@@ -77,6 +70,7 @@ static int shift_left(DisasContext *ctx, int x, int n, int immno)
 /* Include the generated decoder for 32 bit insn */
 #include "decode_normal_generated.c.inc"
 #include "decode_hvx_generated.c.inc"
+#include "decode_hlx_generated.c.inc"
 
 /* Include the generated decoder for 16 bit insn */
 #include "decode_subinsn_a_generated.c.inc"
@@ -110,43 +104,97 @@ void decode_send_insn_to(Packet *packet, int start, int newloc)
     }
 }
 
-/* Fill newvalue registers with the correct regno */
-static void
+/* An HLX .new N-field names its producer register. */
+static int hlx_find_new_value_producer(Packet *packet, int consumer,
+                                       int lreg)
+{
+    for (int i = 0; i < packet->num_insns; i++) {
+        Insn *insn = &packet->insn[i];
+        uint8_t regno;
+
+        /*
+         * Skip ourselves, instructions without return values, and
+         * any non-HLX instructions.
+         */
+        if (i == consumer || !GET_ATTRIB(insn->opcode, A_HLX) ||
+            insn->dest_idx == -1) {
+            continue;
+        }
+
+        regno = insn->regno[insn->dest_idx];
+
+        /*
+         * Compare against the base register number, and against the top
+         * register for instructions returning pairs.
+         */
+        if (regno == lreg ||
+            (insn->has_pair_dest && regno + 1 == lreg)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Fill newvalue registers with the correct regno. */
+static bool
 decode_fill_newvalue_regno(Packet *packet)
 {
     int i, use_regidx, offset, def_idx, dst_idx;
 
-    for (i = 1; i < packet->num_insns; i++) {
+    for (i = 0; i < packet->num_insns; i++) {
         if (GET_ATTRIB(packet->insn[i].opcode, A_DOTNEWVALUE) &&
-            !GET_ATTRIB(packet->insn[i].opcode, A_EXTENSION)) {
+            (!GET_ATTRIB(packet->insn[i].opcode, A_EXTENSION) ||
+             GET_ATTRIB(packet->insn[i].opcode, A_HLX))) {
 
-            g_assert(packet->insn[i].new_read_idx != -1);
+            if (i == 0 && !GET_ATTRIB(packet->insn[i].opcode, A_HLX)) {
+                continue;
+            }
+            if (packet->insn[i].new_read_idx == -1) {
+                return false;
+            }
             use_regidx = packet->insn[i].new_read_idx;
 
-            /*
-             * What's encoded at the N-field is the offset to who's producing
-             * the value.  Shift off the LSB which indicates odd/even register,
-             * then walk backwards and skip over the constant extenders.
-             */
-            offset = packet->insn[i].regno[use_regidx] >> 1;
-            def_idx = i - offset;
-            for (int j = 0; j < offset; j++) {
-                if (GET_ATTRIB(packet->insn[i - j - 1].opcode, A_IT_EXTENDER)) {
-                    def_idx--;
+            if (GET_ATTRIB(packet->insn[i].opcode, A_HLX)) {
+                def_idx = hlx_find_new_value_producer(
+                    packet, i, packet->insn[i].regno[use_regidx]);
+                if (def_idx < 0) {
+                    /* No producer means a 2KB zero store. */
+                    packet->insn[i].hlx_new_zero = true;
+                    continue;
                 }
+            } else {
+                /*
+                 * What's encoded at the N-field is the offset to who's
+                 * producing the value.  Shift off the LSB which indicates
+                 * odd/even register, then walk backwards and skip over the
+                 * constant extenders.
+                 */
+                offset = packet->insn[i].regno[use_regidx] >> 1;
+                if (offset == 0 || offset > i) {
+                    return false;
+                }
+                def_idx = i - offset;
+                for (int j = 0; j < offset; j++) {
+                    if (GET_ATTRIB(packet->insn[i - j - 1].opcode,
+                                   A_IT_EXTENDER)) {
+                        def_idx--;
+                    }
+                }
+
+                /*
+                 * Check for a badly encoded N-field which points to an
+                 * instruction out-of-range
+                 */
+                if (def_idx < 0 || packet->insn[def_idx].dest_idx == -1) {
+                    return false;
+                }
+
+                /* Now patch up the consumer with the register number */
+                dst_idx = packet->insn[def_idx].dest_idx;
+                packet->insn[i].regno[use_regidx] =
+                    packet->insn[def_idx].regno[dst_idx];
             }
 
-            /*
-             * Check for a badly encoded N-field which points to an instruction
-             * out-of-range
-             */
-            g_assert(!((def_idx < 0) || (def_idx > (packet->num_insns - 1))));
-
-            /* Now patch up the consumer with the register number */
-            g_assert(packet->insn[def_idx].dest_idx != -1);
-            dst_idx = packet->insn[def_idx].dest_idx;
-            packet->insn[i].regno[use_regidx] =
-                packet->insn[def_idx].regno[dst_idx];
             /*
              * We need to remember who produces this value to later
              * check if it was dynamically cancelled
@@ -155,6 +203,7 @@ decode_fill_newvalue_regno(Packet *packet)
                 packet->insn[def_idx].slot;
         }
     }
+    return true;
 }
 
 /* Split CJ into a compare and a jump */
@@ -193,6 +242,9 @@ static bool decode_opcode_can_jump(int opcode)
     if ((GET_ATTRIB(opcode, A_JUMP)) ||
         (GET_ATTRIB(opcode, A_CALL)) ||
         (opcode == J2_trap0) ||
+        (opcode == J2_trap1) ||
+        (opcode == J2_trap2) ||
+        (opcode == J2_rte) ||
         (opcode == J2_pause)) {
         /* Exception to A_JUMP attribute */
         if (opcode == J4_hintjumpr) {
@@ -371,6 +423,18 @@ static void decode_shuffle_for_execution(Packet *packet)
             break;
         }
     }
+    /*
+     * And at the very very very end, move any RTE's, since they update
+     * user/supervisor mode.
+     */
+#if !defined(CONFIG_USER_ONLY)
+    for (i = 0; i < last_insn; i++) {
+        if (packet->insn[i].opcode == J2_rte) {
+            decode_send_insn_to(packet, i, last_insn);
+            break;
+        }
+    }
+#endif
 }
 
 static void
@@ -415,7 +479,12 @@ static void decode_remove_extenders(Packet *packet)
 static SlotMask get_valid_slots(const Packet *pkt, unsigned int slot)
 {
     if (GET_ATTRIB(pkt->insn[slot].opcode, A_EXTENSION)) {
-        return mmvec_ext_decode_find_iclass_slots(pkt->insn[slot].opcode);
+        if (GET_ATTRIB(pkt->insn[slot].opcode, A_HLX)) {
+            return hlx_ext_decode_find_iclass_slots(
+                       pkt->insn[slot].opcode);
+        }
+        return mmvec_ext_decode_find_iclass_slots(
+                   pkt->insn[slot].opcode);
     } else {
         return find_iclass_slots(pkt->insn[slot].opcode,
                                  pkt->insn[slot].iclass);
@@ -484,12 +553,14 @@ decode_insns(DisasContext *ctx, Insn *insn, uint32_t encoding)
 {
     if (parse_bits(encoding) != 0) {
         if (decode_normal(ctx, encoding) ||
-            decode_hvx(ctx, encoding)) {
+            decode_hvx(ctx, encoding) ||
+            decode_hlx(ctx, encoding)) {
             insn->generate = opcode_genptr[insn->opcode];
             insn->iclass = iclass_bits(encoding);
             return 1;
         }
-        g_assert_not_reached();
+        /* Invalid non-duplex encoding */
+        return 0;
     } else {
         uint32_t iclass = get_duplex_iclass(encoding);
         unsigned int slot0_subinsn = get_slot0_subinsn(encoding);
@@ -509,8 +580,14 @@ decode_insns(DisasContext *ctx, Insn *insn, uint32_t encoding)
                 insn->iclass = iclass_bits(encoding);
                 return 2;
             }
+            /*
+             * Slot0 decode failed after slot1 succeeded. This is an invalid
+             * duplex encoding (both sub-instructions must be valid).
+             */
+            ctx->insn = --insn;
         }
-        g_assert_not_reached();
+        /* Invalid duplex encoding - return 0 to signal failure */
+        return 0;
     }
 }
 
@@ -536,21 +613,35 @@ static bool decode_parsebits_is_loopend(uint32_t encoding32)
     return bits == 0x2;
 }
 
+/*
+ * Check that the packet's instructions can be grouped into slots: walk them
+ * in encoding order handing out slots in strictly decreasing order, and fail
+ * if an instruction has no valid slot at or below the running slot.  Two
+ * instructions may legally share a slot, so this does not require unique
+ * slots, only that every instruction fits.
+ */
 static bool has_valid_slot_assignment(Packet *pkt)
 {
-    int used_slots = 0;
-    for (int i = 0; i < pkt->num_insns; i++) {
-        int slot_mask;
-        Insn *insn = &pkt->insn[i];
-        if (decode_opcode_ends_loop(insn->opcode)) {
+    int i;
+    int slot = 3;
+
+    for (i = 0; i < pkt->num_insns; i++) {
+        SlotMask valid_slots;
+        if (decode_opcode_ends_loop(pkt->insn[i].opcode)) {
             /* We overload slot 0 for endloop. */
             continue;
         }
-        slot_mask = 1 << insn->slot;
-        if (used_slots & slot_mask) {
+        if (slot < 0) {
             return false;
         }
-        used_slots |= slot_mask;
+        valid_slots = get_valid_slots(pkt, i);
+        while (!(valid_slots & (1 << slot))) {
+            if (slot <= 0) {
+                return false;
+            }
+            slot--;
+        }
+        slot--;
     }
     return true;
 }
@@ -573,8 +664,11 @@ decode_set_slot_number(Packet *pkt)
     for (i = 0, slot = 3; i < pkt->num_insns; i++) {
         SlotMask valid_slots = get_valid_slots(pkt, i);
 
-        while (!(valid_slots & (1 << slot))) {
+        while (slot >= 0 && !(valid_slots & (1 << slot))) {
             slot--;
+        }
+        if (slot < 0) {
+            return false;
         }
         pkt->insn[i].slot = slot;
         if (slot) {
@@ -583,8 +677,11 @@ decode_set_slot_number(Packet *pkt)
         }
     }
 
-    /* Fix the exceptions - mem insns to slot 0,1 */
+    /* HLX instructions already have extension-assigned slots. */
     for (i = pkt->num_insns - 1; i >= 0; i--) {
+        if (GET_ATTRIB(pkt->insn[i].opcode, A_HLX)) {
+            continue;
+        }
         /* First memory instruction always goes to slot 0 */
         if ((GET_ATTRIB(pkt->insn[i].opcode, A_MEMLIKE) ||
              GET_ATTRIB(pkt->insn[i].opcode, A_MEMLIKE_PACKET_RULES)) &&
@@ -640,12 +737,49 @@ decode_set_slot_number(Packet *pkt)
         }
     }
     /* Is slot0 empty and slot1 used? */
-    if ((!slot0_found) && slot1_found) {
-        /* Then push it to slot0 */
+    if ((!slot0_found) && slot1_found &&
+        !GET_ATTRIB(pkt->insn[slot1_iidx].opcode, A_HLX)) {
+        /* Push it to slot 0. HLX loads remain in slot 1. */
         pkt->insn[slot1_iidx].slot = 0;
     }
 
     return has_valid_slot_assignment(pkt);
+}
+
+bool opcode_supported(uint16_t opcode, const HexagonCPUDef *hex_def)
+{
+    HexagonVersion hex_version = hex_def->hex_version;
+#include "tag_rev_info.c.inc"
+
+    struct tag_rev_info info = tag_rev_info[opcode];
+    if (hex_version == HEX_VER_ANY) {
+        return true;
+    }
+    /* HLX was added in V85. */
+    if (GET_ATTRIB(opcode, A_HLX) && hex_version < HEX_VER_V85) {
+        return false;
+    }
+    if ((info.introduced != HEX_VER_NONE && hex_version < info.introduced) ||
+        (info.removed != HEX_VER_NONE && hex_version >= info.removed)) {
+        return false;
+    }
+    return true;
+}
+
+/*
+ * Some encodings of an otherwise supported opcode are reserved on newer
+ * versions.  HEX_VER_ANY (used when only disassembling) accepts everything.
+ */
+bool encoding_supported(uint16_t opcode, uint32_t encoding,
+                        const HexagonCPUDef *hex_def)
+{
+    /* Bit 7 of L4_loadw_phys became reserved in v83. */
+    if (hex_def->hex_version != HEX_VER_ANY &&
+        hex_def->hex_version >= HEX_VER_V83 &&
+        opcode == L4_loadw_phys && (encoding & 0x80)) {
+        return false;
+    }
+    return true;
 }
 
 /*
@@ -674,7 +808,13 @@ int decode_packet(DisasContext *ctx, int max_words, const uint32_t *words,
         encoding32 = words[words_read];
         end_of_packet = is_packet_end(encoding32);
         new_insns = decode_insns(ctx, insn, encoding32);
-        g_assert(new_insns > 0);
+        if (new_insns == 0) {
+            /* Invalid instruction encoding */
+            return 0;
+        }
+        if (!encoding_supported(insn->opcode, encoding32, ctx->hex_def)) {
+            return 0;
+        }
         /*
          * If we saw an extender, mark next word extended so immediate
          * decode works
@@ -691,11 +831,28 @@ int decode_packet(DisasContext *ctx, int max_words, const uint32_t *words,
         /* Ran out of words! */
         return 0;
     }
+
+    /*
+     * Check that all the opcodes are supported in this Hexagon definition
+     * If not, return decode error
+     */
+    for (i = 0; i < num_insns; i++) {
+        if (!opcode_supported(pkt->insn[i].opcode, ctx->hex_def)) {
+            return 0;
+        }
+    }
+
     pkt->encod_pkt_size_in_bytes = words_read * 4;
     pkt->pkt_has_hvx = false;
+    pkt->pkt_has_hlx = false;
+    pkt->pkt_has_hmx = false;
     for (i = 0; i < num_insns; i++) {
         pkt->pkt_has_hvx |=
             GET_ATTRIB(pkt->insn[i].opcode, A_CVI);
+        pkt->pkt_has_hlx |=
+            GET_ATTRIB(pkt->insn[i].opcode, A_HLX);
+        pkt->pkt_has_hmx |=
+            GET_ATTRIB(pkt->insn[i].opcode, A_HMX);
     }
 
     /*
@@ -728,10 +885,15 @@ int decode_packet(DisasContext *ctx, int max_words, const uint32_t *words,
             return 0;
         }
     }
-    decode_fill_newvalue_regno(pkt);
+    if (!decode_fill_newvalue_regno(pkt)) {
+        return 0;
+    }
 
     if (pkt->pkt_has_hvx) {
         mmvec_ext_decode_checks(pkt, disas_only);
+    }
+    if (pkt->pkt_has_hlx && !hlx_ext_decode_checks(pkt, disas_only)) {
+        return 0;
     }
 
     if (!disas_only) {
@@ -745,19 +907,34 @@ int decode_packet(DisasContext *ctx, int max_words, const uint32_t *words,
 
 /* Used for "-d in_asm" logging */
 int disassemble_hexagon(uint32_t *words, int nwords, bfd_vma pc,
-                        GString *buf)
+                        GString *buf, const HexagonCPUConfig *cfg)
 {
+    HexagonCPUDef any_def = {
+        .hex_version = HEX_VER_ANY,  /* Allow decode to accept anything */
+    };
     DisasContext ctx;
-    Packet pkt;
 
     memset(&ctx, 0, sizeof(DisasContext));
-    ctx.pkt = &pkt;
+    ctx.hex_def = &any_def;
 
-    if (decode_packet(&ctx, nwords, words, &pkt, true) > 0) {
-        snprint_a_pkt_disas(buf, &pkt, words, pc);
-        return pkt.encod_pkt_size_in_bytes;
+    if (decode_packet(&ctx, nwords, words, &ctx.pkt, true) > 0) {
+        snprint_a_pkt_disas(buf, &ctx.pkt, words, pc, cfg);
+        return ctx.pkt.encod_pkt_size_in_bytes;
     } else {
-        g_string_assign(buf, "<invalid>");
-        return 0;
+        for (int i = 0; i < nwords; i++) {
+            g_string_append_printf(buf, "0x" TARGET_FMT_lx "\t", words[i]);
+            if (i == 0) {
+                g_string_append(buf, "{");
+            }
+            g_string_append(buf, "\t");
+            g_string_append(buf, "<invalid>");
+            if (i < nwords - 1) {
+                pc += 4;
+                g_string_append_printf(buf, "\n0x" TARGET_FMT_lx ":  ",
+                                       (target_ulong)pc);
+            }
+        }
+        g_string_append(buf, " }");
+        return nwords * sizeof(uint32_t);
     }
 }

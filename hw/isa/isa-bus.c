@@ -21,7 +21,7 @@
 #include "qemu/error-report.h"
 #include "qemu/module.h"
 #include "qapi/error.h"
-#include "hw/sysbus.h"
+#include "hw/core/sysbus.h"
 #include "system/system.h"
 #include "hw/isa/isa.h"
 
@@ -170,6 +170,11 @@ ISADevice *isa_create_simple(ISABus *bus, const char *name)
     dev = isa_new(name);
     isa_realize_and_unref(dev, bus, &error_fatal);
     return dev;
+}
+
+bool isa_realize(ISADevice *dev, ISABus *bus, Error **errp)
+{
+    return qdev_realize(&dev->parent_obj, &bus->parent_obj, errp);
 }
 
 bool isa_realize_and_unref(ISADevice *dev, ISABus *bus, Error **errp)

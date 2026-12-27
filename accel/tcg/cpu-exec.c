@@ -1029,17 +1029,19 @@ cpu_exec_loop(CPUState *cpu, SyncClocks *sc)
 
             /* See if we can patch the calling TB. */
             if (last_tb) {
-                // tb_add_jump(last_tb, tb_exit, tb);
-
                 if (last_tb->jmp_reset_offset[1] != TB_JMP_OFFSET_INVALID) {
                     mmap_lock();
                     edge = libafl_gen_edge(cpu, last_tb->pc, s.pc, tb_exit, s);
                     mmap_unlock();
 
                     if (edge) {
-                        tb_add_jump(last_tb, tb_exit, edge);
                         tb_add_jump(edge, 0, tb);
-                        libafl_edge_generated = true;
+                        // Not linked if tb got invalidated in the meantime: then
+                        // do not chain to or execute the edge, see tb_jmp_unlink().
+                        if ((qatomic_read(&edge->jmp_dest[0]) & ~(uintptr_t)1) != 0) {
+                            tb_add_jump(last_tb, tb_exit, edge);
+                            libafl_edge_generated = true;
+                        }
                     } else {
                         tb_add_jump(last_tb, tb_exit, tb);
                     }

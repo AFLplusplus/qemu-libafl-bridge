@@ -3928,6 +3928,10 @@ static void i386_tr_tb_stop(DisasContextBase *dcbase, CPUState *cpu)
          */
         break;
     case DISAS_TOO_MANY:
+//// --- Begin LibAFL code ---
+        /* translator_loop() skips backdoors without updating dc->pc. */
+        dc->pc = dc->base.pc_next;
+//// --- End LibAFL code ---
         gen_update_cc_op(dc);
         gen_jmp_rel_csize(dc, 0, 0);
         break;

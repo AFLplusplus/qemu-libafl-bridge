@@ -200,26 +200,29 @@ void translator_loop(CPUState *cpu, TranslationBlock *tb, int *max_insns,
                     if (backdoor == 0x44) {
                         libafl_qemu_hook_backdoor_run(db->pc_next);
 
-                        db->pc_next += 4;
                         backdoor_triggered = true;
-                        goto post_translate_insn;
                     } else if (backdoor == 0x66) {
-                        // First update pc_next to restart at next instruction
-                        db->pc_next += 4;
                         backdoor_triggered = true;
 
-                        TCGv_i64 tmp0 = tcg_constant_i64(db->pc_next);
+                        // restart at next instruction
+                        TCGv_i64 tmp0 = tcg_constant_i64(db->pc_next + 4);
                         gen_helper_libafl_qemu_handle_custom_insn(tcg_env, tmp0, tcg_constant_i32(LIBAFL_CUSTOM_INSN_LIBAFL));
                     }
                 }
             }
         }
 
-        if (!backdoor_triggered) {
-            // backdoor not triggered, restore record as it was before
-            db->record_start = saved_record_start;
-            db->record_len = saved_record_len;
+        if (backdoor_triggered) {
+            // End the block: only ops->translate_insn knows whether the next
+            // instruction can be part of it, at the end of a page for example.
+            db->pc_next += 4;
+            db->is_jmp = DISAS_TOO_MANY;
+            goto post_translate_insn;
         }
+
+        // backdoor not triggered, restore record as it was before
+        db->record_start = saved_record_start;
+        db->record_len = saved_record_len;
 
         //// --- End LibAFL code ---
 

@@ -10909,6 +10909,13 @@ static void aarch64_tr_tb_stop(DisasContextBase *dcbase, CPUState *cpu)
 {
     DisasContext *dc = container_of(dcbase, DisasContext, base);
 
+//// --- Begin LibAFL code ---
+    /* translator_loop() skips backdoors without updating dc->pc_curr. */
+    if (dc->base.is_jmp == DISAS_TOO_MANY) {
+        dc->pc_curr = dc->base.pc_next - 4;
+    }
+//// --- End LibAFL code ---
+
     if (unlikely(dc->ss_active)) {
         /* Note that this means single stepping WFI doesn't halt the CPU.
          * For conditional branch insns this is harmless unreachable code as

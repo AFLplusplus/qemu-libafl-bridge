@@ -25,6 +25,7 @@
 
 #include "libafl/exit.h"
 #include "libafl/hook.h"
+#include "libafl/tcg.h"
 
 #include "libafl/hooks/tcg/instruction.h"
 #include "libafl/hooks/tcg/backdoor.h"
@@ -183,7 +184,7 @@ void translator_loop(CPUState *cpu, TranslationBlock *tb, int *max_insns,
         libafl_qemu_hook_instruction_run(db->pc_next);
 
         libafl_gen_cur_pc = db->pc_next;
-        libafl_qemu_breakpoint_run(libafl_gen_cur_pc);
+        libafl_qemu_breakpoint_run(tb, db->insn_start, libafl_gen_cur_pc);
 
         int saved_record_start = db->record_start;
         int saved_record_len = db->record_len;
@@ -206,7 +207,8 @@ void translator_loop(CPUState *cpu, TranslationBlock *tb, int *max_insns,
 
                         // restart at next instruction
                         TCGv_i64 tmp0 = tcg_constant_i64(db->pc_next + 4);
-                        gen_helper_libafl_qemu_handle_custom_insn(tcg_env, tmp0, tcg_constant_i32(LIBAFL_CUSTOM_INSN_LIBAFL));
+                        libafl_gen_custom_insn(tmp0, LIBAFL_CUSTOM_INSN_LIBAFL,
+                                               tb, db->insn_start);
                     }
                 }
             }

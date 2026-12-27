@@ -42,6 +42,7 @@
 //// --- Begin LibAFL code ---
 
 #include "libafl/exit.h"
+#include "libafl/tcg.h"
 #include "libafl/hooks/tcg/cmp.h"
 
 //// --- End LibAFL code ---
@@ -3182,7 +3183,8 @@ static void gen_multi0F(DisasContext *s, X86DecodedInsn *decode)
             // gen helper to signal to get out
             TCGv_i64 new_pc = tcg_temp_new_i64();
             tcg_gen_extu_tl_i64(new_pc, s->T0);
-            gen_helper_libafl_qemu_handle_custom_insn(tcg_env, new_pc, tcg_constant_i32(LIBAFL_CUSTOM_INSN_NYX));
+            libafl_gen_custom_insn(new_pc, LIBAFL_CUSTOM_INSN_NYX, s->base.tb,
+                                   s->base.insn_start);
             break;
 //// --- End LibAFL code ---
 

@@ -1,5 +1,6 @@
 #include "qemu/osdep.h"
 #include "cpu.h"
+#include "tcg/insn-start-words.h"
 #include "tcg/tcg.h"
 #include "tcg/tcg-op-common.h"
 #include "exec/cpu-common.h"
@@ -7,6 +8,7 @@
 #include "libafl/exit.h"
 #include "libafl/defs.h"
 #include "libafl/cpu.h"
+#include "libafl/tcg.h"
 
 #if !defined(CONFIG_USER_ONLY) && defined(AS_LIB)
 #include "system/runstate.h"
@@ -174,13 +176,30 @@ struct libafl_exit_reason* libafl_get_exit_reason(void)
     return NULL;
 }
 
-void libafl_qemu_breakpoint_run(vaddr pc_next)
+void libafl_gen_custom_insn(TCGv_i64 pc, enum libafl_custom_insn_kind kind,
+                            TranslationBlock* tb, TCGOp* insn_start)
 {
+    QEMU_BUILD_BUG_ON(INSN_START_WORDS != 3);
+    gen_helper_libafl_qemu_handle_custom_insn(
+        tcg_env, pc, tcg_constant_i32(kind), tcg_constant_ptr(tb),
+        tcg_constant_i64(tcg_get_insn_start_param(insn_start, 0)),
+        tcg_constant_i64(tcg_get_insn_start_param(insn_start, 1)),
+        tcg_constant_i64(tcg_get_insn_start_param(insn_start, 2)));
+}
+
+void libafl_qemu_breakpoint_run(TranslationBlock* tb, TCGOp* insn_start,
+                                vaddr pc_next)
+{
+    QEMU_BUILD_BUG_ON(INSN_START_WORDS != 3);
     struct libafl_breakpoint* bp = libafl_qemu_breakpoints;
     while (bp) {
         if (bp->addr == pc_next) {
             TCGv_i64 tmp0 = tcg_constant_i64((uint64_t)pc_next);
-            gen_helper_libafl_qemu_handle_breakpoint(tcg_env, tmp0);
+            gen_helper_libafl_qemu_handle_breakpoint(
+                tcg_env, tmp0, tcg_constant_ptr(tb),
+                tcg_constant_i64(tcg_get_insn_start_param(insn_start, 0)),
+                tcg_constant_i64(tcg_get_insn_start_param(insn_start, 1)),
+                tcg_constant_i64(tcg_get_insn_start_param(insn_start, 2)));
         }
         bp = bp->next;
     }

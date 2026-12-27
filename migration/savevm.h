@@ -77,6 +77,8 @@ typedef struct SaveState {
 } SaveState;
 
 bool qemu_savevm_se_iterable(SaveStateEntry *se);
+int vmstate_save(QEMUFile *f, SaveStateEntry *se, JSONWriter *vmdesc,
+                 Error **errp);
 
 //// --- End LibAFL code ---
 

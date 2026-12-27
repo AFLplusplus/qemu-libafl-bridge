@@ -13,7 +13,6 @@
 #include "migration/savevm.h"
 
 extern SaveState savevm_state;
-extern int vmstate_save(QEMUFile* f, SaveStateEntry* se, JSONWriter* vmdesc);
 
 static bool libafl_restoring_devices = false;
 
@@ -78,7 +77,7 @@ DeviceSaveState* device_save_kind(DeviceSnapshotKind kind, char** names)
 
         // SYX_PRINTF("Saving section %s...\n", se->idstr);
 
-        ret = vmstate_save(f, se, NULL);
+        ret = vmstate_save(f, se, NULL, &error_abort);
 
         if (ret) {
             SYX_PRINTF("Device save all error: %d\n", ret);

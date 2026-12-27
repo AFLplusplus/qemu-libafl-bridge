@@ -1057,13 +1057,6 @@ static void save_section_footer(QEMUFile *f, SaveStateEntry *se)
     }
 }
 
-//// --- Begin LibAFL code ---
-
-int vmstate_save(QEMUFile *f, SaveStateEntry *se, JSONWriter *vmdesc,
-                        Error **errp);
-
-//// --- End LibAFL code ---
-
 /* static */ int vmstate_save(QEMUFile *f, SaveStateEntry *se, JSONWriter *vmdesc,
                         Error **errp)
 {

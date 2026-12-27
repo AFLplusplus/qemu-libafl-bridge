@@ -63,8 +63,7 @@ static target_ulong reverse_bits(target_ulong num)
  * Return the size of the generated code, or negative on error.
  */
 static int libafl_setjmp_gen_code(CPUArchState* env, TranslationBlock* tb,
-                                  vaddr pc, void* host_pc, int* max_insns,
-                                  int64_t* ti)
+                                  vaddr pc, int* max_insns)
 {
     int ret = sigsetjmp(tcg_ctx->jmp_trans, 0);
     if (unlikely(ret != 0)) {
@@ -118,11 +117,8 @@ TranslationBlock* libafl_gen_edge(CPUState* cpu, vaddr src_block,
 {
     CPUArchState* env = cpu_env(cpu);
     TranslationBlock* tb;
-    G_GNUC_UNUSED tb_page_addr_t phys_pc;
     tcg_insn_unit* gen_code_buf;
     int gen_code_size, search_size, max_insns;
-    int64_t ti;
-    void* host_pc;
 
     tcg_debug_assert(tcg_ctx->gen_tb == NULL);
 
@@ -138,16 +134,6 @@ TranslationBlock* libafl_gen_edge(CPUState* cpu, vaddr src_block,
 
     assert_memory_lock();
     qemu_thread_jit_write();
-
-    // TODO: this (get_page_addr_code_hostp) is a bottleneck in systemmode,
-    // investigate why
-    phys_pc = get_page_addr_code_hostp(env, src_block, &host_pc);
-    phys_pc ^= reverse_bits((tb_page_addr_t)exit_n);
-
-    // if (phys_pc == -1) {
-    //     /* Generate a one-shot TB with 1 insn in it */
-    //     cflags = (cflags & ~CF_COUNT_MASK) | 1;
-    // }
 
     max_insns = s.cflags & CF_COUNT_MASK;
     if (max_insns == 0) {
@@ -182,15 +168,9 @@ buffer_overflow:
     tb->cs_base = s.cs_base;
     tb->flags = s.flags;
     tb->cflags = s.cflags | CF_IS_EDGE;
-#ifdef CONFIG_USER_ONLY
-    tb_set_page_addr0(tb, phys_pc);
-#else
+    // An edge holds no guest code, so it is not tied to any page.
     tb_set_page_addr0(tb, -1);
-#endif
     tb_set_page_addr1(tb, -1);
-    // if (phys_pc != -1) {
-    //     tb_lock_page0(phys_pc);
-    // }
 
     tcg_ctx->gen_tb = tb;
     tcg_ctx->addr_type = TARGET_LONG_BITS == 32 ? TCG_TYPE_I32 : TCG_TYPE_I64;
@@ -200,7 +180,7 @@ restart_translate:
     trace_translate_block(tb, pc, tb->tc.ptr);
 
     gen_code_size =
-        libafl_setjmp_gen_code(env, tb, pc, host_pc, &max_insns, &ti);
+        libafl_setjmp_gen_code(env, tb, pc, &max_insns);
     if (unlikely(gen_code_size < 0)) {
         switch (gen_code_size) {
         case -1:
@@ -239,17 +219,6 @@ restart_translate:
                           "Restarting code generation with "
                           "smaller translation block (max %d insns)\n",
                           max_insns);
-
-            /*
-             * The half-sized TB may not cross pages.
-             * TODO: Fix all targets that cross pages except with
-             * the first insn, at which point this can't be reached.
-             */
-            // phys_p2 = tb_page_addr1(tb);
-            // if (unlikely(phys_p2 != -1)) {
-            //     tb_unlock_page1(phys_pc, phys_p2);
-            //     tb_set_page_addr1(tb, -1);
-            // }
             goto restart_translate;
 
         case -3:
@@ -310,10 +279,6 @@ restart_translate:
     tcg_tb_insert(tb);
 
     assert_no_pages_locked();
-
-// #ifndef CONFIG_USER_ONLY
-//     tb->page_addr[0] = tb->page_addr[1] = -1;
-// #endif
 
     return tb;
 }

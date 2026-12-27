@@ -3,20 +3,21 @@
 #include "tcg/helper-info.h"
 #include "tcg/tcg-op-common.h"
 #include "tcg/tcg-op.h"
+#include "tcg/tcg-temp-internal.h"
 
 #include "libafl/tcg.h"
 #include "libafl/cpu.h"
 #include "libafl/hook.h"
 
-static struct libafl_rw_hook* libafl_read_hooks;
+struct libafl_rw_hook* libafl_read_hooks;
 static size_t libafl_read_hooks_num = 0;
 
-static struct libafl_rw_hook* libafl_write_hooks;
+struct libafl_rw_hook* libafl_write_hooks;
 static size_t libafl_write_hooks_num = 0;
 
 #define TYPEMASK_RW_SIZED                                                      \
     (dh_typemask(void, 0) | dh_typemask(i64, 1) | dh_typemask(i64, 2) |        \
-     dh_typemask(i64, 3) | dh_typemask(tl, 4))
+     dh_typemask(i64, 3) | dh_typemask(i64, 4))
 
 #define TYPEMASK_RW_UNSIZED (TYPEMASK_RW_SIZED | dh_typemask(i64, 5))
 
@@ -167,7 +168,13 @@ size_t libafl_add_write_hook(libafl_rw_gen_cb gen_cb,
 static void libafl_gen_rw(TCGTemp* pc, TCGTemp* addr, MemOpIdx oi,
                           struct libafl_rw_hook* hook)
 {
+    if (!hook) {
+        return;
+    }
+
     size_t size = memop_size(get_memop(oi));
+    TCGv_i64 addr_ext = NULL;
+    TCGTemp* addr_i64 = addr;
 
     while (hook) {
         uint64_t cur_id = 0;
@@ -187,22 +194,32 @@ static void libafl_gen_rw(TCGTemp* pc, TCGTemp* addr, MemOpIdx oi,
         else if (size == 8 && hook->helper_info8.func)
             info = &hook->helper_info8;
 
-        if (cur_id != (uint64_t)-1) {
+        if (cur_id != (uint64_t)-1 && (info || hook->helper_infoN.func)) {
+            if (addr_i64->base_type == TCG_TYPE_I32) {
+                addr_ext = tcg_temp_ebb_new_i64();
+                tcg_gen_extu_i32_i64(addr_ext, temp_tcgv_i32(addr));
+                addr_i64 = tcgv_i64_temp(addr_ext);
+            }
+
             TCGv_i64 tmp0 = tcg_constant_i64(hook->data);
             TCGv_i64 tmp1 = tcg_constant_i64(cur_id);
 
             if (info) {
                 tcg_gen_call4(info->func, info, NULL, tcgv_i64_temp(tmp0),
-                              tcgv_i64_temp(tmp1), pc, addr);
-            } else if (hook->helper_infoN.func) {
-                TCGv tmp3 = tcg_constant_tl(size);
+                              tcgv_i64_temp(tmp1), pc, addr_i64);
+            } else {
+                TCGv_i64 tmp3 = tcg_constant_i64(size);
 
                 tcg_gen_call5(hook->helper_infoN.func, &hook->helper_infoN,
                               NULL, tcgv_i64_temp(tmp0), tcgv_i64_temp(tmp1),
-                              pc, addr, tcgv_tl_temp(tmp3));
+                              pc, addr_i64, tcgv_i64_temp(tmp3));
             }
         }
         hook = hook->next;
+    }
+
+    if (addr_ext) {
+        tcg_temp_free_i64(addr_ext);
     }
 }
 

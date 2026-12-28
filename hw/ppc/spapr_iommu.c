@@ -277,11 +277,25 @@ static const VMStateDescription vmstate_spapr_tce_table_ex = {
     },
 };
 
+//// --- Begin LibAFL code ---
+static int spapr_tce_table_post_save(void *opaque)
+{
+    SpaprTceTable *tcet = SPAPR_TCE_TABLE(opaque);
+
+    /* Borrowed from the live table: a later load must not reuse it. */
+    tcet->mig_table = NULL;
+    return 0;
+}
+//// --- End LibAFL code ---
+
 static const VMStateDescription vmstate_spapr_tce_table = {
     .name = "spapr_iommu",
     .version_id = 3,
     .minimum_version_id = 2,
     .pre_save = spapr_tce_table_pre_save,
+//// --- Begin LibAFL code ---
+    .post_save = spapr_tce_table_post_save,
+//// --- End LibAFL code ---
     .post_load = spapr_tce_table_post_load,
     .fields = (const VMStateField []) {
         /* Sanity check */

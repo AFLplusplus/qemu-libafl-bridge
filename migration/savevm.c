@@ -300,6 +300,10 @@ static int configuration_post_save(void *opaque)
     g_free(state->capabilities);
     state->capabilities = NULL;
     state->caps_count = 0;
+//// --- Begin LibAFL code ---
+    /* Borrowed from the machine class: a later load must not reuse it. */
+    state->name = NULL;
+//// --- End LibAFL code ---
     return 0;
 }
 

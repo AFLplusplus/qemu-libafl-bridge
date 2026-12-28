@@ -1447,6 +1447,58 @@ static void test_load_qlist(void)
     qemu_fclose(fload);
 }
 
+//// --- Begin LibAFL code ---
+/*
+ * Snapshots are loaded into live devices, which already own buffers and
+ * elements: none of them may be overrun or survive the load.
+ */
+static void load_live(const VMStateDescription *vmsd, void *obj,
+                      const uint8_t *wire, size_t size)
+{
+    QEMUFile *f = open_test_file(true);
+
+    qemu_put_buffer(f, wire, size);
+    qemu_fclose(f);
+
+    f = open_test_file(false);
+    g_assert_cmpint(vmstate_load_state(f, vmsd, obj, 1, &error_abort), ==, 0);
+    g_assert_cmpint(qemu_get_byte(f), ==, QEMU_VM_EOF);
+    g_assert(!qemu_file_get_error(f));
+    qemu_fclose(f);
+}
+
+typedef struct TestLiveBuffer {
+    uint32_t size;
+    uint8_t *buf;
+} TestLiveBuffer;
+
+static const VMStateDescription vmstate_live_buffer = {
+    .name = "test/live/buffer",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT32(size, TestLiveBuffer),
+        VMSTATE_VBUFFER_ALLOC_UINT32(buf, TestLiveBuffer, 0, NULL, size),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+static void test_live_buffer(void)
+{
+    static const uint8_t wire_empty[] = { 0, 0, 0, 0, QEMU_VM_EOF };
+    uint8_t wire[4 + 0x4000 + 1] = { 0x00, 0x00, 0x40, 0x00 };
+    TestLiveBuffer obj = { .size = 1, .buf = g_malloc(1) };
+
+    memset(wire + 4, 0x5a, 0x4000);
+    load_live(&vmstate_live_buffer, &obj, wire, sizeof(wire));
+    g_assert_cmpmem(obj.buf, obj.size, wire + 4, 0x4000);
+
+    load_live(&vmstate_live_buffer, &obj, wire_empty, sizeof(wire_empty));
+    g_assert_cmpuint(obj.size, ==, 0);
+    g_assert_null(obj.buf);
+}
+//// --- End LibAFL code ---
+
 typedef struct TmpTestStruct {
     TestStruct *parent;
     int64_t diff;
@@ -1577,6 +1629,9 @@ int main(int argc, char **argv)
     g_test_add_func("/vmstate/qlist/save/saveqlist", test_save_qlist);
     g_test_add_func("/vmstate/qlist/load/loadqlist", test_load_qlist);
     g_test_add_func("/vmstate/tmp_struct", test_tmp_struct);
+//// --- Begin LibAFL code ---
+    g_test_add_func("/vmstate/live/buffer", test_live_buffer);
+//// --- End LibAFL code ---
     g_test_run();
 
     close(temp_fd);

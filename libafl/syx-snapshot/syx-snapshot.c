@@ -522,29 +522,6 @@ static inline void syx_snapshot_dirty_list_add_internal(RAMBlock* rb,
 
 bool syx_snapshot_is_enabled(void) { return syx_snapshot_state.is_enabled; }
 
-/*
-// TODO: Check if using this method is better for performances.
-// The implementation is pretty bad, it would be nice to store host addr
-directly for
-// the memcopy happening later on.
-__attribute__((target("no-3dnow,no-sse,no-mmx"),no_caller_saved_registers)) void
-syx_snapshot_dirty_list_add_tcg_target(uint64_t dummy, void* host_addr) {
-    // early check to know whether we should log the page access or not
-    if (!syx_snapshot_is_enabled()) {
-        return;
-    }
-
-    ram_addr_t offset;
-    RAMBlock* rb = qemu_ram_block_from_host((void*) host_addr, true, &offset);
-
-    if (!rb) {
-        return;
-    }
-
-    syx_snapshot_dirty_list_add_internal(rb, offset);
-}
-*/
-
 // host_addr should be page-aligned.
 void syx_snapshot_dirty_list_add_hostaddr(void* host_addr)
 {
@@ -711,10 +688,6 @@ SyxSnapshotCheckResult syx_snapshot_check(SyxSnapshot* ref_snapshot)
 
 void syx_snapshot_root_restore(SyxSnapshot* snapshot)
 {
-    // health check.
-    // CPUState* cpu;
-    // CPU_FOREACH(cpu) { assert(cpu->stopped); }
-
     bool must_unlock_bql = false;
 
     if (!bql_locked()) {

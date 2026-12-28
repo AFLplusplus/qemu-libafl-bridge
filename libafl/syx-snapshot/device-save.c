@@ -15,10 +15,6 @@
 extern SaveState savevm_state;
 extern int vmstate_save(QEMUFile* f, SaveStateEntry* se, JSONWriter* vmdesc);
 
-static bool libafl_restoring_devices = false;
-
-bool libafl_devices_is_restoring(void) { return libafl_restoring_devices; }
-
 // iothread must be locked
 DeviceSaveState* device_save_all(void)
 {
@@ -103,12 +99,7 @@ void device_restore_all(DeviceSaveState* dss)
 
     QEMUFile* f = qemu_file_new_input(ioc);
 
-    bool save_libafl_restoring_devices = libafl_restoring_devices;
-    libafl_restoring_devices = true;
-
     qemu_load_device_state(f, &error_abort);
-
-    libafl_restoring_devices = save_libafl_restoring_devices;
 
     object_unref(OBJECT(bioc));
     qemu_fclose(f);

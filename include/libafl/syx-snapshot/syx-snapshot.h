@@ -112,20 +112,6 @@ void syx_snapshot_dirty_list_add_hostaddr(void* host_addr);
 
 void syx_snapshot_dirty_list_add_hostaddr_range(void* host_addr, uint64_t len);
 
-/**
- * @brief Same as syx_snapshot_dirty_list_add. The difference
- * being that it has been specially compiled for full context
- * saving so that it can be called from anywhere, even in
- * extreme environments where SystemV ABI is not respected.
- * It was created with tcg-target.inc.c environment in
- * mind.
- *
- * @param dummy A dummy argument. it is to comply with
- *              tcg-target.inc.c specific environment.
- * @param host_addr The host address where the dirty page is located.
- */
-void syx_snapshot_dirty_list_add_tcg_target(uint64_t dummy, void* host_addr);
-
 bool syx_snapshot_cow_cache_read_entry(BlockBackend* blk, int64_t offset,
                                        int64_t bytes, QEMUIOVector* qiov,
                                        size_t qiov_offset,

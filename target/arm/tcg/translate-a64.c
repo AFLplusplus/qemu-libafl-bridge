@@ -25,6 +25,10 @@
 #include "semihosting/semihost.h"
 #include "cpregs.h"
 
+//// --- Begin LibAFL code ---
+#include "libafl/hooks/tcg/cmp.h"
+//// --- End LibAFL code ---
+
 static TCGv_i64 cpu_X[32];
 static TCGv_i64 cpu_gcspr[4];
 static TCGv_i64 cpu_pc;
@@ -4949,12 +4953,6 @@ TRANS_FEAT(CPYFM, aa64_mops, do_CPY, a, false, gen_helper_cpyfm)
 TRANS_FEAT(CPYFE, aa64_mops, do_CPY, a, true, gen_helper_cpyfe)
 
 typedef void ArithTwoOp(TCGv_i64, TCGv_i64, TCGv_i64);
-
-//// --- Begin LibAFL code ---
-
-void libafl_gen_cmp(target_ulong pc, TCGv op0, TCGv op1, MemOp ot);
-
-//// --- End LibAFL code ---
 
 static bool gen_rri(DisasContext *s, arg_rri_sf *a,
                     bool rd_sp, bool rn_sp, ArithTwoOp *fn)

@@ -37,6 +37,10 @@
 
 #include "tcg/tcg-cpu.h"
 
+//// --- Begin LibAFL code ---
+#include "libafl/hooks/tcg/cmp.h"
+//// --- End LibAFL code ---
+
 /* global register indices */
 static TCGv cpu_gpr[32], cpu_gprh[32], cpu_pc, cpu_vl, cpu_vstart;
 static TCGv_i64 cpu_fpr[32]; /* assume F and D extensions */
@@ -137,12 +141,6 @@ static inline MemOp mo_endian(DisasContext *ctx)
      */
     return MO_TE;
 }
-
-//// --- Begin LibAFL code ---
-
-void libafl_gen_cmp(target_ulong pc, TCGv op0, TCGv op1, MemOp ot);
-
-//// --- End LibAFL code ---
 
 #ifdef TARGET_RISCV32
 #define get_xl(ctx)    MXL_RV32

@@ -698,13 +698,11 @@ void signal_init(const char *rtsig_map)
         /* As we force remap SIGABRT, cannot probe and install in one step. */
         if (tsig == TARGET_SIGABRT) {
             sigaction(SIGABRT, NULL, &oact);
-            // sigaction(hsig, &act, NULL);
 //// --- Begin LibAFL code ---
             libafl_sigaction(hsig, &act, NULL);
 //// --- End LibAFL code ---
         } else {
             struct sigaction *iact = core_dump_signal(tsig) ? &act : NULL;
-            // sigaction(hsig, iact, &oact);
 //// --- Begin LibAFL code ---
             libafl_sigaction(hsig, iact, &oact);
 //// --- End LibAFL code ---
@@ -824,26 +822,6 @@ void die_with_signal(int host_sig, enum libafl_qemu_fatal_signal_kind kind, sigi
             break;
     }
 //// --- End LibAFL code ---
-
-    // struct sigaction act = {
-    //     .sa_handler = SIG_DFL,
-    // };
-
-    // /*
-    // * The proper exit code for dying from an uncaught signal is -<signal>.
-    // * The kernel doesn't allow exit() or _exit() to pass a negative value.
-    // * To get the proper exit code we need to actually die from an uncaught
-    // * signal.  Here the default signal handler is installed, we send
-    // * the signal and we wait for it to arrive.
-    // */
-    // sigfillset(&act.sa_mask);
-    // sigaction(host_sig, &act, NULL);
-
-    // kill(getpid(), host_sig);
-
-    // /* Make sure the signal isn't masked (reusing the mask inside of act). */
-    // sigdelset(&act.sa_mask, host_sig);
-    // sigsuspend(&act.sa_mask);
 
     /* unreachable */
     _exit(EXIT_FAILURE);
@@ -1309,7 +1287,6 @@ int do_sigaction(int sig, const struct target_sigaction *act,
                     act1.sa_flags |= SA_RESTART;
                 }
             }
-            // ret = sigaction(host_sig, &act1, NULL);
 //// --- Start LibAFL code ---
             ret = libafl_sigaction(host_sig, &act1, NULL);
 //// --- End LibAFL code ---
@@ -1387,7 +1364,6 @@ static void handle_pending_signal(CPUArchState *cpu_env, int sig,
                 dump_core_and_abort(cpu_env, sig);
             }
 //// --- End LibAFL code ---
-            // dump_core_and_abort(cpu_env, sig);
         }
     } else if (handler == TARGET_SIG_IGN) {
         /* ignore sig */

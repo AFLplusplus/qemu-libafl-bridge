@@ -8,20 +8,6 @@
 #error "TARGET_LONG_BITS not defined"
 #endif
 
-/*
-pub extern "C" fn trace_edge_hitcount(id: u64, _data: u64) {
-    unsafe {
-        EDGES_MAP[id as usize] = EDGES_MAP[id as usize].wrapping_add(1);
-    }
-}
-
-pub extern "C" fn trace_edge_single(id: u64, _data: u64) {
-    unsafe {
-        EDGES_MAP[id as usize] = 1;
-    }
-}
-*/
-
 // from libafl_targets coverage.rs
 // correct size doesn't matter here
 uint8_t __afl_area_ptr_local[65536] __attribute__((weak));

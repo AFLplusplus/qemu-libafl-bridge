@@ -364,25 +364,6 @@ void cpu_handle_guest_debug(CPUState *cpu)
 }
 
 #ifdef CONFIG_LINUX
-//// --- Begin LibAFL code ---
-// static void sigbus_reraise(void)
-// {
-//     sigset_t set;
-//     struct sigaction action;
-//
-//     memset(&action, 0, sizeof(action));
-//     action.sa_handler = SIG_DFL;
-//     if (!sigaction(SIGBUS, &action, NULL)) {
-//         raise(SIGBUS);
-//         sigemptyset(&set);
-//         sigaddset(&set, SIGBUS);
-//         pthread_sigmask(SIG_UNBLOCK, &set, NULL);
-//     }
-//     perror("Failed to re-raise SIGBUS!");
-//     abort();
-// }
-//// --- End LibAFL code ---
-
 static void sigbus_handler(int n, siginfo_t *siginfo, void *ctx)
 {
     if (siginfo->si_code != BUS_MCEERR_AO && siginfo->si_code != BUS_MCEERR_AR) {

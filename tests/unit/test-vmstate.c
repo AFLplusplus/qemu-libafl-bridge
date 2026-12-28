@@ -1497,6 +1497,92 @@ static void test_live_buffer(void)
     g_assert_cmpuint(obj.size, ==, 0);
     g_assert_null(obj.buf);
 }
+
+static void test_live_q(void)
+{
+    static const uint8_t wire_empty[] = {
+        0xfe, 0x00, 0x00, 0x00, 0x01, 0x11, 0x70, QEMU_VM_EOF,
+    };
+    TestQtailqElement elms[4] = {}, *elm;
+    TestQtailq obj = {};
+    int n = 0;
+
+    QTAILQ_INIT(&obj.q);
+    for (int i = 0; i < ARRAY_SIZE(elms); i++) {
+        QTAILQ_INSERT_TAIL(&obj.q, &elms[i], next);
+    }
+
+    load_live(&vmstate_q, &obj, wire_q, sizeof(wire_q));
+    QTAILQ_REMOVE(&obj.q, &elms[2], next);
+    QTAILQ_REMOVE(&obj.q, &elms[3], next);
+    g_assert(!QTAILQ_IN_USE(&elms[2], next));
+    g_assert(!QTAILQ_IN_USE(&elms[3], next));
+    g_assert(QTAILQ_FIRST(&obj.q) == &elms[0]);
+    g_assert(QTAILQ_NEXT(&elms[0], next) == &elms[1]);
+    g_assert(QTAILQ_NEXT(&elms[1], next) == NULL);
+    g_assert(QTAILQ_LAST(&obj.q) == &elms[1]);
+    g_assert_cmpint(elms[1].u8, ==, 65);
+
+    QTAILQ_INSERT_TAIL(&obj.q, &elms[3], next);
+    QTAILQ_FOREACH(elm, &obj.q, next) {
+        n++;
+    }
+    g_assert_cmpint(n, ==, 3);
+    g_assert(QTAILQ_LAST(&obj.q) == &elms[3]);
+
+    load_live(&vmstate_q, &obj, wire_empty, sizeof(wire_empty));
+    QTAILQ_REMOVE(&obj.q, &elms[0], next);
+    QTAILQ_REMOVE(&obj.q, &elms[1], next);
+    QTAILQ_REMOVE(&obj.q, &elms[3], next);
+    g_assert(QTAILQ_EMPTY(&obj.q));
+    g_assert(QTAILQ_LAST(&obj.q) == NULL);
+}
+
+static void test_live_qlist(void)
+{
+    static const uint8_t wire_empty[] = { 0, 0, 0, 1, 0, QEMU_VM_EOF };
+    TestQListContainer *orig = alloc_container();
+    TestQListContainer *dest = alloc_container();
+    TestQListElement *extra = g_new0(TestQListElement, 1);
+
+    /* The snapshot has four elements, the live list has five. */
+    QLIST_INSERT_HEAD(&dest->list, extra, next);
+    TestQListElement *dropped = extra;
+    while (QLIST_NEXT(dropped, next)) {
+        dropped = QLIST_NEXT(dropped, next);
+    }
+
+    load_live(&vmstate_container, dest, qlist_dump, sizeof(qlist_dump));
+    QLIST_REMOVE(dropped, next);
+    g_free(dropped);
+    manipulate_container(orig);
+    manipulate_container(dest);
+    compare_containers(orig, dest);
+
+    extra = g_new0(TestQListElement, 1);
+    QLIST_INSERT_HEAD(&dest->list, extra, next);
+    load_live(&vmstate_container, dest, wire_empty, sizeof(wire_empty));
+    g_assert(QLIST_EMPTY(&dest->list));
+    g_free(extra);
+
+    free_container(orig);
+    free_container(dest);
+}
+
+static void test_live_gtree(void)
+{
+    VMStateDescription vmsd = vmstate_iommu;
+    TestGTreeIOMMU *orig = create_iommu();
+    TestGTreeIOMMU *dest = create_iommu();
+    TestGTreeDomain *extra = create_first_domain();
+
+    vmsd.pre_load = NULL;
+    g_tree_insert(dest->domains, GUINT_TO_POINTER(9), extra);
+    load_live(&vmsd, dest, iommu_dump, sizeof(iommu_dump));
+    diff_iommu(orig, dest);
+    destroy_iommu(orig);
+    destroy_iommu(dest);
+}
 //// --- End LibAFL code ---
 
 typedef struct TmpTestStruct {
@@ -1631,6 +1717,9 @@ int main(int argc, char **argv)
     g_test_add_func("/vmstate/tmp_struct", test_tmp_struct);
 //// --- Begin LibAFL code ---
     g_test_add_func("/vmstate/live/buffer", test_live_buffer);
+    g_test_add_func("/vmstate/live/qtailq", test_live_q);
+    g_test_add_func("/vmstate/live/qlist", test_live_qlist);
+    g_test_add_func("/vmstate/live/gtree", test_live_gtree);
 //// --- End LibAFL code ---
     g_test_run();
 

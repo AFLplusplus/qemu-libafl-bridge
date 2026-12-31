@@ -18,6 +18,7 @@ vaddr libafl_gen_cur_pc;
 static struct libafl_instruction_hook*
     libafl_qemu_instruction_hooks[LIBAFL_TABLES_SIZE];
 static size_t libafl_qemu_hooks_num = 0;
+static size_t libafl_qemu_active_hooks = 0;
 
 size_t libafl_qemu_add_instruction_hooks(vaddr pc,
                                          libafl_instruction_cb exec_cb,
@@ -41,6 +42,7 @@ size_t libafl_qemu_add_instruction_hooks(vaddr pc,
     hk->num = libafl_qemu_hooks_num++;
     hk->next = libafl_qemu_instruction_hooks[idx];
     libafl_qemu_instruction_hooks[idx] = hk;
+    libafl_qemu_active_hooks++;
     return hk->num;
 }
 
@@ -61,6 +63,7 @@ size_t libafl_qemu_remove_instruction_hooks_at(vaddr addr,
             void* tmp = *hk;
             *hk = (*hk)->next;
             free(tmp);
+            libafl_qemu_active_hooks--;
             r++;
         } else {
             hk = &(*hk)->next;
@@ -89,6 +92,7 @@ int libafl_qemu_remove_instruction_hook(size_t num, int invalidate)
                 void* tmp = *hk;
                 *hk = (*hk)->next;
                 free(tmp);
+                libafl_qemu_active_hooks--;
                 return 1;
             } else {
                 hk = &(*hk)->next;
@@ -101,6 +105,10 @@ int libafl_qemu_remove_instruction_hook(size_t num, int invalidate)
 struct libafl_instruction_hook*
 libafl_search_instruction_hook(vaddr addr)
 {
+    if (libafl_qemu_active_hooks == 0) {
+        return NULL;
+    }
+
     size_t idx = LIBAFL_TABLES_HASH(addr);
 
     struct libafl_instruction_hook* hk = libafl_qemu_instruction_hooks[idx];

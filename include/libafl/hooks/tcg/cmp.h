@@ -29,6 +29,8 @@ struct libafl_cmp_hook {
     TCGHelperInfo helper_info4;
     TCGHelperInfo helper_info8;
 
+    const uint8_t* enabled_flag;
+
     // next
     struct libafl_cmp_hook* next;
 };
@@ -39,5 +41,14 @@ size_t libafl_add_cmp_hook(libafl_cmp_gen_cb gen_cb,
                            libafl_cmp_exec2_cb exec2_cb,
                            libafl_cmp_exec4_cb exec4_cb,
                            libafl_cmp_exec8_cb exec8_cb, uint64_t data);
+
+/*
+ * Optional runtime gate checked inline by generated TCG code before calling
+ * the cmp hook helper. The pointed-to byte must remain valid while any TB
+ * referencing it can run; pass NULL or remove the hook with invalidate != 0
+ * before freeing its backing storage.
+ */
+bool libafl_qemu_cmp_hook_set_enabled_flag(size_t num,
+                                           const uint8_t* enabled_flag);
 
 int libafl_qemu_remove_cmp_hook(size_t num, int invalidate);

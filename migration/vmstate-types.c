@@ -668,6 +668,7 @@ static int get_qtailq(QEMUFile *f, void *pv, size_t unused_size,
 //// --- Begin LibAFL code ---
     /* Reuse existing elements across repeated restores to avoid leaking. */
     void *existing_elm = *QTAILQ_RAW_FIRST(pv);
+    QTailQLink *last = QTAILQ_RAW_TQH_CIRC(pv);
 //// --- End LibAFL code ---
 
     while (qemu_get_byte(f)) {
@@ -687,7 +688,28 @@ static int get_qtailq(QEMUFile *f, void *pv, size_t unused_size,
             error_report_err(local_err);
             return ret;
         }
+//// --- Begin LibAFL code ---
+        last = QTAILQ_RAW_TQE_CIRC(elm, entry_offset);
+//// --- End LibAFL code ---
     }
+
+//// --- Begin LibAFL code ---
+    /*
+     * Drop the elements that are not part of the snapshot. They are not freed:
+     * they may own buffers, or the device may still point to them. Link them to
+     * themselves, so that a late QTAILQ_REMOVE() leaves the queue alone.
+     */
+    last->tql_next = NULL;
+    QTAILQ_RAW_TQH_CIRC(pv)->tql_prev = last;
+    while (existing_elm) {
+        QTailQLink *link = QTAILQ_RAW_TQE_CIRC(existing_elm, entry_offset);
+        void *next = link->tql_next;
+
+        link->tql_next = existing_elm;
+        link->tql_prev = link;
+        existing_elm = next;
+    }
+//// --- End LibAFL code ---
 
     trace_get_qtailq_end(vmsd->name, "end", ret);
     return ret;
@@ -835,6 +857,11 @@ static int get_gtree(QEMUFile *f, void *pv, size_t unused_size,
     nnodes = qemu_get_be32(f);
     trace_get_gtree(field->name, key_vmsd_name, val_vmsd->name, nnodes);
 
+//// --- Begin LibAFL code ---
+    /* Empty the tree of a live device, through its own destroy functions. */
+    g_tree_destroy(g_tree_ref(tree));
+//// --- End LibAFL code ---
+
     while (qemu_get_byte(f)) {
         if ((++count) > nnodes) {
             ret = -EINVAL;
@@ -850,32 +877,13 @@ static int get_gtree(QEMUFile *f, void *pv, size_t unused_size,
                 goto key_error;
             }
         }
-//// --- Begin LibAFL code ---
-        val = g_tree_lookup(tree, key);
-        if (val) {
-            ret = vmstate_load_state(f, val_vmsd, val, version_id, &local_err);
-            if (ret) {
-                error_report_err(local_err);
-                if (!direct_key) {
-                    g_free(key);
-                }
-                return ret;
-            }
-            if (!direct_key) {
-                g_free(key);
-            }
-        } else {
-//// --- End LibAFL code ---
-            val = g_malloc0(val_size);
-            ret = vmstate_load_state(f, val_vmsd, val, version_id, &local_err);
-            if (ret) {
-                error_report_err(local_err);
-                goto val_error;
-            }
-            g_tree_insert(tree, key, val);
-//// --- Begin LibAFL code ---
+        val = g_malloc0(val_size);
+        ret = vmstate_load_state(f, val_vmsd, val, version_id, &local_err);
+        if (ret) {
+            error_report_err(local_err);
+            goto val_error;
         }
-//// --- End LibAFL code ---
+        g_tree_insert(tree, key, val);
     }
     if (count != nnodes) {
         error_report("%s inconsistent stream when loading the gtree",
@@ -983,6 +991,21 @@ static int get_qlist(QEMUFile *f, void *pv, size_t unused_size,
         }
         prev = elm;
     }
+//// --- Begin LibAFL code ---
+    /*
+     * Drop the elements that are not part of the snapshot. They are not freed:
+     * they may own buffers, or the device may still point to them. Link them to
+     * themselves, so that a late QLIST_REMOVE() leaves the list alone.
+     */
+    *(prev ? QLIST_RAW_NEXT(prev, entry_offset) : QLIST_RAW_FIRST(pv)) = NULL;
+    while (existing_elm) {
+        void **next = QLIST_RAW_NEXT(existing_elm, entry_offset);
+
+        *QLIST_RAW_PREVIOUS(existing_elm, entry_offset) = next;
+        existing_elm = *next;
+        *next = NULL;
+    }
+//// --- End LibAFL code ---
     trace_get_qlist_end(field->name, vmsd->name);
 
     return ret;

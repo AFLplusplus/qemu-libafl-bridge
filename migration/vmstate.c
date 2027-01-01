@@ -127,12 +127,15 @@ static void vmstate_handle_alloc(void *ptr, const VMStateField *field,
         size *= vmstate_n_elems(opaque, field);
         if (size) {
 //// --- Begin LibAFL code ---
-            /* Already allocated by a prior restore: re-allocating would leak it. */
-            if (*(void **)ptr != NULL) {
-                return;
-            }
+            /*
+             * Snapshots are loaded into a live device, which may own a buffer
+             * of another size. The pointer must be NULL or owned by the field.
+             */
+            *(void **)ptr = g_realloc(*(void **)ptr, size);
+        } else if (*(void **)ptr != NULL) {
+            g_free(*(void **)ptr);
+            *(void **)ptr = NULL;
 //// --- End LibAFL code ---
-            *(void **)ptr = g_malloc(size);
         }
     }
 }

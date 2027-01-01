@@ -35,10 +35,9 @@
 #include "tcg-target-mo.h"
 
 //// --- Begin LibAFL code ---
-extern vaddr libafl_gen_cur_pc;
+#include "libafl/hooks/tcg/read_write.h"
 
-void libafl_gen_read(TCGTemp* pc, TCGTemp* addr, MemOpIdx oi);
-void libafl_gen_write(TCGTemp* pc, TCGTemp* addr, MemOpIdx oi);
+extern vaddr libafl_gen_cur_pc;
 
 /* Copied over from the plugin_maybe_preserve_addr function
  * The variable needs to be free'd after use
@@ -47,6 +46,10 @@ void libafl_gen_write(TCGTemp* pc, TCGTemp* addr, MemOpIdx oi);
  */
 static TCGv_i64 libafl_gen_preserve_addr(TCGTemp *addr)
 {
+    if (!libafl_has_read_hooks()) {
+        return NULL;
+    }
+
     /* Save a copy of the vaddr for use after a load.  */
     TCGv_i64 temp = tcg_temp_ebb_new_i64();
 
@@ -57,6 +60,31 @@ static TCGv_i64 libafl_gen_preserve_addr(TCGTemp *addr)
     }
 
     return temp;
+}
+
+static void libafl_gen_read_preserved(TCGv_i64 libafl_addr, MemOpIdx oi)
+{
+    if (libafl_addr != NULL) {
+        TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);
+        libafl_gen_read(tcgv_i64_temp(cur_pc), tcgv_i64_temp(libafl_addr), oi);
+        tcg_temp_free_i64(libafl_addr);
+    }
+}
+
+static void libafl_gen_read_cur_pc(TCGTemp *addr, MemOpIdx oi)
+{
+    if (libafl_has_read_hooks()) {
+        TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);
+        libafl_gen_read(tcgv_i64_temp(cur_pc), addr, oi);
+    }
+}
+
+static void libafl_gen_write_cur_pc(TCGTemp *addr, MemOpIdx oi)
+{
+    if (libafl_has_write_hooks()) {
+        TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);
+        libafl_gen_write(tcgv_i64_temp(cur_pc), addr, oi);
+    }
 }
 
 //// --- End LibAFL code ---
@@ -300,20 +328,18 @@ static void tcg_gen_qemu_ld_i32_int(TCGv_i32 val, TCGTemp *addr,
 
     addr_new = tci_extend_addr(addr);
     copy_addr = plugin_maybe_preserve_addr(addr);
-    gen_ldst1(INDEX_op_qemu_ld, TCG_TYPE_I32, tcgv_i32_temp(val), addr_new, oi);
     //// --- Begin LibAFL code ---
 
     TCGv_i64 libafl_addr = libafl_gen_preserve_addr(addr);
 
     //// --- End LibAFL code ---
+    gen_ldst1(INDEX_op_qemu_ld, TCG_TYPE_I32, tcgv_i32_temp(val), addr_new, oi);
     plugin_gen_mem_callbacks_i32(val, copy_addr, addr, orig_oi,
                                  QEMU_PLUGIN_MEM_R);
 
     //// --- Begin LibAFL code ---
 
-    TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);
-    libafl_gen_read(tcgv_i64_temp(cur_pc), tcgv_i64_temp(libafl_addr), orig_oi);
-    tcg_temp_free_i64(libafl_addr);
+    libafl_gen_read_preserved(libafl_addr, orig_oi);
 
     //// --- End LibAFL code ---
 
@@ -378,8 +404,7 @@ static void tcg_gen_qemu_st_i32_int(TCGv_i32 val, TCGTemp *addr,
 
 //// --- Begin LibAFL code ---
 
-    TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);
-    libafl_gen_write(tcgv_i64_temp(cur_pc), addr, oi);
+    libafl_gen_write_cur_pc(addr, oi);
 
 //// --- End LibAFL code ---
 
@@ -439,9 +464,7 @@ static void tcg_gen_qemu_ld_i64_int(TCGv_i64 val, TCGTemp *addr,
                                  QEMU_PLUGIN_MEM_R);
 //// --- Begin LibAFL code ---
 
-    TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);
-    libafl_gen_read(tcgv_i64_temp(cur_pc), tcgv_i64_temp(libafl_addr), orig_oi);
-    tcg_temp_free_i64(libafl_addr);
+    libafl_gen_read_preserved(libafl_addr, orig_oi);
 
 //// --- End LibAFL code ---
 
@@ -517,8 +540,7 @@ static void tcg_gen_qemu_st_i64_int(TCGv_i64 val, TCGTemp *addr,
 
 //// --- Begin LibAFL code ---
 
-    TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);
-    libafl_gen_write(tcgv_i64_temp(cur_pc), addr, oi);
+    libafl_gen_write_cur_pc(addr, oi);
 
 //// --- End LibAFL code ---
 
@@ -645,6 +667,10 @@ static void tcg_gen_qemu_ld_i128_int(TCGv_i128 val, TCGTemp *addr,
     }
     orig_oi = make_memop_idx(memop, idx);
 
+//// --- Begin LibAFL code ---
+    TCGv_i64 libafl_addr = libafl_gen_preserve_addr(addr);
+//// --- End LibAFL code ---
+
     /* TODO: For now, force 32-bit hosts to use the helper. */
     if (TCG_TARGET_HAS_qemu_ldst_i128 && TCG_TARGET_REG_BITS == 64) {
         TCGv_i64 lo, hi;
@@ -730,8 +756,7 @@ static void tcg_gen_qemu_ld_i128_int(TCGv_i128 val, TCGTemp *addr,
 
 //// --- Begin LibAFL code ---
 
-    TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);
-    libafl_gen_read(tcgv_i64_temp(cur_pc), addr, orig_oi);
+    libafl_gen_read_preserved(libafl_addr, orig_oi);
 
 //// --- End LibAFL code ---
 
@@ -850,8 +875,7 @@ static void tcg_gen_qemu_st_i128_int(TCGv_i128 val, TCGTemp *addr,
 
 //// --- Begin LibAFL code ---
 
-    TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);
-    libafl_gen_write(tcgv_i64_temp(cur_pc), addr, orig_oi);
+    libafl_gen_write_cur_pc(addr, orig_oi);
 
 //// --- End LibAFL code ---
 
@@ -1440,14 +1464,11 @@ void tcg_gen_atomic_##NAME##_i32_chk(TCGv_i32 ret, TCGTemp *addr,       \
     tcg_debug_assert((memop & MO_SIZE) <= MO_32);                       \
     if (tcg_ctx->gen_tb->cflags & CF_PARALLEL) {                        \
 /*** --- Begin LibAFL code --- ***/                                     \
-        TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);          \
-        libafl_gen_read(                                                \
-            tcgv_i64_temp(cur_pc), addr, make_memop_idx(memop, 0));     \
+        libafl_gen_read_cur_pc(addr, make_memop_idx(memop, 0));         \
 /*** --- End LibAFL code --- ***/                                       \
         do_atomic_op_i32(ret, addr, val, idx, memop, table_##NAME);     \
 /*** --- Begin LibAFL code --- ***/                                     \
-        libafl_gen_write(                                               \
-            tcgv_i64_temp(cur_pc), addr, make_memop_idx(memop, 0));     \
+        libafl_gen_write_cur_pc(addr, make_memop_idx(memop, 0));        \
 /*** --- End LibAFL code --- ***/                                       \
     } else {                                                            \
         do_nonatomic_op_i32(ret, addr, val, idx, memop, NEW,            \
@@ -1462,14 +1483,11 @@ void tcg_gen_atomic_##NAME##_i64_chk(TCGv_i64 ret, TCGTemp *addr,       \
     tcg_debug_assert((memop & MO_SIZE) <= MO_64);                       \
     if (tcg_ctx->gen_tb->cflags & CF_PARALLEL) {                        \
 /*** --- Begin LibAFL code --- ***/                                     \
-        TCGv_i64 cur_pc = tcg_constant_i64(libafl_gen_cur_pc);          \
-        libafl_gen_read(                                                \
-            tcgv_i64_temp(cur_pc), addr, make_memop_idx(memop, 0));     \
+        libafl_gen_read_cur_pc(addr, make_memop_idx(memop, 0));         \
 /*** --- End LibAFL code --- ***/                                       \
         do_atomic_op_i64(ret, addr, val, idx, memop, table_##NAME);     \
 /*** --- Begin LibAFL code --- ***/                                     \
-        libafl_gen_write(                                               \
-            tcgv_i64_temp(cur_pc), addr, make_memop_idx(memop, 0));     \
+        libafl_gen_write_cur_pc(addr, make_memop_idx(memop, 0));        \
 /*** --- End LibAFL code --- ***/                                       \
     } else {                                                            \
         do_nonatomic_op_i64(ret, addr, val, idx, memop, NEW,            \

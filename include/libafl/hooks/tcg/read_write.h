@@ -38,6 +38,24 @@ struct libafl_rw_hook {
     struct libafl_rw_hook* next;
 };
 
+extern struct libafl_rw_hook* libafl_read_hooks;
+extern struct libafl_rw_hook* libafl_write_hooks;
+
+static inline bool libafl_has_read_hooks(void)
+{
+    return libafl_read_hooks != NULL;
+}
+
+static inline bool libafl_has_write_hooks(void)
+{
+    return libafl_write_hooks != NULL;
+}
+
+static inline bool libafl_has_rw_hooks(void)
+{
+    return libafl_has_read_hooks() || libafl_has_write_hooks();
+}
+
 void libafl_gen_read(TCGTemp* pc, TCGTemp* addr, MemOpIdx oi);
 void libafl_gen_write(TCGTemp* pc, TCGTemp* addr, MemOpIdx oi);
 

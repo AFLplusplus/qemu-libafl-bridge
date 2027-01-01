@@ -6766,6 +6766,13 @@ static void arm_tr_tb_stop(DisasContextBase *dcbase, CPUState *cpu)
 {
     DisasContext *dc = container_of(dcbase, DisasContext, base);
 
+//// --- Begin LibAFL code ---
+    /* translator_loop() skips backdoors without updating dc->pc_curr. */
+    if (dc->base.is_jmp == DISAS_TOO_MANY) {
+        dc->pc_curr = dc->base.pc_next;
+    }
+//// --- End LibAFL code ---
+
     /* At this stage dc->condjmp will only be set when the skipped
        instruction was a conditional branch or trap, and the PC has
        already been written.  */

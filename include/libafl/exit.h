@@ -65,7 +65,6 @@ struct libafl_exit_reason {
 int libafl_qemu_set_breakpoint(vaddr pc);
 int libafl_qemu_remove_breakpoint(vaddr pc);
 void libafl_qemu_trigger_breakpoint(CPUState* cpu);
-void libafl_qemu_breakpoint_run(vaddr pc_next);
 
 // Only makes sense to call if an exit was expected
 // Will return NULL if there was no exit expected.

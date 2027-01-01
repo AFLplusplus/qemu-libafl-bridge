@@ -874,21 +874,34 @@ void tb_reset_jump(TranslationBlock *tb, int n)
 }
 
 /* remove any jumps to the TB */
-static inline void tb_jmp_unlink(TranslationBlock *dest)
+static void tb_jmp_unlink(TranslationBlock *dest)
 {
     TranslationBlock *tb;
     int n;
 
     qemu_spin_lock(&dest->jmp_lock);
+//// --- Begin LibAFL code ---
+    if (dest->cflags & CF_IS_EDGE) {
+        qatomic_set(&dest->cflags, dest->cflags | CF_INVALID);
+    }
+//// --- End LibAFL code ---
 
     TB_FOR_EACH_JMP(dest, tb, n) {
         tb_reset_jump(tb, n);
 //// --- Begin LibAFL code ---
+        /*
+         * An edge is only chained to while it is chained to its target: jumping
+         * to it skips the PC update, so it cannot leave to the main loop.
+         * Mark the LSB of jmp_dest[n] so MTTCG cannot re-link the invalidated
+         * edge via tb_add_jump().
+         */
         if (tb->cflags & CF_IS_EDGE) {
-            tb_phys_invalidate(tb, -1);
+            qatomic_set(&tb->jmp_dest[n], (uintptr_t)NULL | 1);
+            tb_jmp_unlink(tb);
+        } else {
+            qatomic_and(&tb->jmp_dest[n], (uintptr_t)NULL | 1);
         }
 //// --- End LibAFL code ---
-        qatomic_and(&tb->jmp_dest[n], (uintptr_t)NULL | 1);
         /* No need to clear the list entry; setting the dest ptr is enough */
     }
     dest->jmp_list_head = (uintptr_t)NULL;

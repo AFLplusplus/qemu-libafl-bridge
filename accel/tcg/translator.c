@@ -248,7 +248,8 @@ void translator_loop(CPUState *cpu, TranslationBlock *tb, int *max_insns,
         vaddr libafl_cur_page = db->pc_next & TARGET_PAGE_MASK;
         if (unlikely(libafl_cur_page != libafl_probe_page)) {
             can_probe_backdoor =
-                (page_get_flags(libafl_cur_page) & PAGE_READ) != 0;
+                (page_get_flags(libafl_cur_page) & (PAGE_READ | PAGE_EXEC)) ==
+                (PAGE_READ | PAGE_EXEC);
             libafl_probe_page = libafl_cur_page;
         }
         uint8_t backdoor = can_probe_backdoor
@@ -258,11 +259,18 @@ void translator_loop(CPUState *cpu, TranslationBlock *tb, int *max_insns,
         uint8_t backdoor = translator_ldub(cpu_env(cpu), db, db->pc_next);
 #endif
         if (backdoor == 0x0f) {
-            backdoor = translator_ldub(cpu_env(cpu), db, db->pc_next +1);
-            if (backdoor == 0x3a) {
-                backdoor = translator_ldub(cpu_env(cpu), db, db->pc_next +2);
-                if (backdoor == 0xf2) {
-                    backdoor = translator_ldub(cpu_env(cpu), db, db->pc_next +3);
+            bool libafl_can_probe_tail = true;
+#ifdef CONFIG_USER_ONLY
+            vaddr libafl_end_page = (db->pc_next + 3) & TARGET_PAGE_MASK;
+            libafl_can_probe_tail =
+                libafl_end_page == libafl_cur_page ||
+                (page_get_flags(libafl_end_page) & (PAGE_READ | PAGE_EXEC)) ==
+                (PAGE_READ | PAGE_EXEC);
+#endif
+            if (libafl_can_probe_tail &&
+                translator_ldub(cpu_env(cpu), db, db->pc_next + 1) == 0x3a) {
+                if (translator_ldub(cpu_env(cpu), db, db->pc_next + 2) == 0xf2) {
+                    backdoor = translator_ldub(cpu_env(cpu), db, db->pc_next + 3);
                     if (backdoor == 0x44) {
                         libafl_qemu_hook_backdoor_run(db->pc_next);
 

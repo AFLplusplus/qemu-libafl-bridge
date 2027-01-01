@@ -765,6 +765,9 @@ static void hvf_gic_opaque_state_free(void *opaque)
 {
     HVFGICv3State *gic = opaque;
     free(gic->state);
+//// --- Begin LibAFL code ---
+    gic->state = NULL;
+//// --- End LibAFL code ---
 }
 
 static int hvf_gic_opaque_state_restore(void *opaque, int version_id)

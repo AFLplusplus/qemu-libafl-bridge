@@ -4,6 +4,7 @@
 #include "libafl/cpu.h"
 #include "libafl/hook.h"
 #include "libafl/hooks/tcg/cmp.h"
+#include "tcg/tcg-temp-internal.h"
 
 static struct libafl_cmp_hook* libafl_cmp_hooks;
 static size_t libafl_cmp_hooks_num = 0;
@@ -75,8 +76,30 @@ size_t libafl_add_cmp_hook(libafl_cmp_gen_cb gen_cb,
     return hook->num;
 }
 
+bool libafl_qemu_cmp_hook_set_enabled_flag(size_t num,
+                                           const uint8_t* enabled_flag)
+{
+    struct libafl_cmp_hook* hk = libafl_cmp_hooks;
+    while (hk) {
+        if (hk->num == num) {
+            if (hk->enabled_flag != enabled_flag) {
+                hk->enabled_flag = enabled_flag;
+                libafl_flush_jit();
+            }
+            return true;
+        }
+        hk = hk->next;
+    }
+    return false;
+}
+
 void libafl_gen_cmp(vaddr pc, TCGv op0, TCGv op1, MemOp ot)
 {
+    struct libafl_cmp_hook* hook = libafl_cmp_hooks;
+    if (!hook) {
+        return;
+    }
+
     size_t size = 0;
     switch (ot & MO_SIZE) {
     case MO_64:
@@ -95,7 +118,6 @@ void libafl_gen_cmp(vaddr pc, TCGv op0, TCGv op1, MemOp ot)
         return;
     }
 
-    struct libafl_cmp_hook* hook = libafl_cmp_hooks;
     while (hook) {
         uint64_t cur_id = 0;
         if (hook->gen_cb) {
@@ -113,11 +135,27 @@ void libafl_gen_cmp(vaddr pc, TCGv op0, TCGv op1, MemOp ot)
         else if (size == 8 && hook->helper_info8.func)
             info = &hook->helper_info8;
         if (cur_id != (uint64_t)-1 && info) {
+            TCGLabel* skip = NULL;
+            if (hook->enabled_flag) {
+                /*
+                 * Emitting a branch and label starts a new EBB, so callers
+                 * must not hold live TEMP_EBB temps across libafl_gen_cmp().
+                 */
+                TCGv_i32 enabled = tcg_temp_ebb_new_i32();
+                skip = gen_new_label();
+                tcg_gen_ld8u_i32(enabled, tcg_constant_ptr(hook->enabled_flag),
+                                 0);
+                tcg_gen_brcondi_i32(TCG_COND_EQ, enabled, 0, skip);
+                tcg_temp_free_i32(enabled);
+            }
             TCGv_i64 tmp0 = tcg_constant_i64(hook->data);
             TCGv_i64 tmp1 = tcg_constant_i64(cur_id);
             TCGTemp* tmp2[4] = {tcgv_i64_temp(tmp0), tcgv_i64_temp(tmp1),
                                 tcgv_tl_temp(op0), tcgv_tl_temp(op1)};
             tcg_gen_callN(info->func, info, NULL, tmp2);
+            if (skip) {
+                gen_set_label(skip);
+            }
         }
         hook = hook->next;
     }

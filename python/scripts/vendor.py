@@ -41,8 +41,12 @@ def main() -> int:
     parser.parse_args()
 
     packages = {
-        "meson==1.9.0":
-        "45e51ddc41e37d961582d06e78c48e0f9039011587f3495c4d6b0781dad92357",
+        "meson==1.12.0":
+        "71f133147fa0fcfe8f4df49fa1045771064947834538409e5d97b3613aac8b4e",
+        "qemu.qmp==0.0.6":
+        "5d7c5af0e9de427696e3bf72e333965c3a697929f77f6b7ddc30c989fc7b539b",
+        "pycotap==1.3.1":
+        "1c3a25b3ff89e48f4e00f1f71dbbc1642b4f65c65d416524d07e73492fff25ea",
     }
 
     vendor_dir = Path(__file__, "..", "..", "wheels").resolve()

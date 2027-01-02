@@ -50,16 +50,16 @@ int libafl_qemu_toggle_hw_breakpoint(vaddr addr, bool set)
     CPUState* cs = first_cpu;
     int ret = 0;
 
-    if (!ops->insert_breakpoint) {
+    if (!ops->insert_gdbstub_breakpoint) {
         return -ENOSYS;
     }
 
     // let's add/remove the breakpoint on the first CPU.
     // Both TCG and KVM propagate it to all CPUs internally.
     if (set) {
-        ret = ops->insert_breakpoint(cs, type, addr, len);
+        ret = ops->insert_gdbstub_breakpoint(cs, type, addr, len);
     } else {
-        ret = ops->remove_breakpoint(cs, type, addr, len);
+        ret = ops->remove_gdbstub_breakpoint(cs, type, addr, len);
     }
     if (ret != 0) {
         return ret;

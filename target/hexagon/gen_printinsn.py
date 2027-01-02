@@ -28,13 +28,14 @@ import argparse
 ##     Generate data for printing each instruction (format string + operands)
 ##
 def regprinter(m):
-    str = m.group(1)
-    str += ":".join(["%d"] * len(m.group(2)))
-    str += m.group(3)
     if ("S" in m.group(1)) and (len(m.group(2)) == 1):
-        str += "/%s"
+        str = "%s"
     elif ("C" in m.group(1)) and (len(m.group(2)) == 1):
-        str += "/%s"
+        str = "%s"
+    else:
+        str = m.group(1)
+        str += ":".join(["%d"] * len(m.group(2)))
+        str += m.group(3)
     return str
 
 
@@ -124,6 +125,10 @@ def main():
             beh = hex_common.absimmre.sub(r"#%s0x%x", beh)
             beh = hex_common.relimmre.sub(r"PC+%s%d", beh)
             beh = spacify(beh)
+
+            gp_relative = "(gp+" in beh
+            if gp_relative:
+                beh = beh.replace("(gp+", "(%s")
             # Print out a literal "%s" at the end, used to match empty string
             # so C won't complain at us
             if "A_VECX" in hex_common.attribdict[tag]:
@@ -142,11 +147,12 @@ def main():
                     else:
                         regno = ri
                     if len(b) == 1:
-                        f.write(f", insn->regno[{regno}]")
                         if "S" in a:
                             f.write(f", sreg2str(insn->regno[{regno}])")
                         elif "C" in a:
                             f.write(f", creg2str(insn->regno[{regno}])")
+                        else:
+                            f.write(f", insn->regno[{regno}]")
                     elif len(b) == 2:
                         f.write(f", insn->regno[{regno}] + 1" f", insn->regno[{regno}]")
                     else:
@@ -156,6 +162,9 @@ def main():
                         ri += 1
                 else:
                     # immediate
+                    if gp_relative:
+                        f.write(', insn->extension_valid ? "" : "gp+"')
+                        gp_relative = False
                     if immlett.isupper():
                         if extendable_upper_imm:
                             if immlett in "rR":

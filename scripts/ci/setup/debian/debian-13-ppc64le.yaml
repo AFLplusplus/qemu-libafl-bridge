@@ -50,7 +50,6 @@ packages:
   - libgbm-dev
   - libgcrypt20-dev
   - libglib2.0-dev
-  - libglusterfs-dev
   - libgnutls28-dev
   - libgtk-3-dev
   - libgtk-vnc-2.0-dev
@@ -76,7 +75,7 @@ packages:
   - libsdl2-dev
   - libsdl2-image-dev
   - libseccomp-dev
-  - libselinux1-dev
+  - libselinux-dev
   - libslirp-dev
   - libsnappy-dev
   - libsndio-dev
@@ -101,7 +100,6 @@ packages:
   - make
   - mtools
   - multipath-tools
-  - ncat
   - nettle-dev
   - ninja-build
   - openssh-client
@@ -109,7 +107,6 @@ packages:
   - python3
   - python3-numpy
   - python3-opencv
-  - python3-pillow
   - python3-pip
   - python3-setuptools
   - python3-sphinx
@@ -117,7 +114,6 @@ packages:
   - python3-tomli
   - python3-venv
   - python3-wheel
-  - python3-yaml
   - rpm2cpio
   - rustc
   - sed

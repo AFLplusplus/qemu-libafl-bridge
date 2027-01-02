@@ -4,6 +4,9 @@
 
 #include "libafl/exit.h"
 
+#undef HELPER_PREFIX
+#define HELPER_PREFIX
+
 #define HELPER_H "libafl/tcg-helper.h"
 #include "exec/helper-info.c.inc"
 #undef HELPER_H

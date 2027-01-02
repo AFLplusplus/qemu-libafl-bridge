@@ -75,6 +75,22 @@ size_t libafl_add_cmp_hook(libafl_cmp_gen_cb gen_cb,
     return hook->num;
 }
 
+void libafl_gen_cmp_i32(vaddr pc, TCGv_i32 op0, TCGv_i32 op1, MemOp ot)
+{
+    if (!libafl_cmp_hooks) {
+        return;
+    }
+#if TARGET_LONG_BITS == 64
+    TCGv_i64 op0_64 = tcg_temp_new_i64();
+    TCGv_i64 op1_64 = tcg_temp_new_i64();
+    tcg_gen_extu_i32_i64(op0_64, op0);
+    tcg_gen_extu_i32_i64(op1_64, op1);
+    libafl_gen_cmp(pc, op0_64, op1_64, ot);
+#else
+    libafl_gen_cmp(pc, op0, op1, ot);
+#endif
+}
+
 void libafl_gen_cmp(vaddr pc, TCGv op0, TCGv op1, MemOp ot)
 {
     size_t size = 0;

@@ -4,6 +4,7 @@
 #include "migration/qemu-file.h"
 #include "io/channel-buffer.h"
 #include "migration/vmstate.h"
+#include "qemu/error-report.h"
 #include "qemu/main-loop.h"
 
 #include "libafl/syx-misc.h"
@@ -13,7 +14,6 @@
 #include "migration/savevm.h"
 
 extern SaveState savevm_state;
-extern int vmstate_save(QEMUFile* f, SaveStateEntry* se, JSONWriter* vmdesc);
 
 static bool libafl_restoring_devices = false;
 
@@ -36,10 +36,37 @@ static int is_in_list(char* str, char** list)
     return 0;
 }
 
+// Loading such a field asserts that its pointers are NULL, which only holds for
+// a device that has not been used yet (NVMe queues, for example).
+static bool needs_fresh_device(const VMStateDescription* vmsd)
+{
+    if (!vmsd) {
+        return false;
+    }
+
+    for (const VMStateField* f = vmsd->fields; f && f->name; f++) {
+        if ((f->flags & VMS_ARRAY_OF_POINTER_AUTO_ALLOC) ||
+            (f->vmsd && f->vmsd != vmsd && needs_fresh_device(f->vmsd))) {
+            return true;
+        }
+    }
+
+    for (const VMStateDescription* const* sub = vmsd->subsections;
+         sub && *sub; sub++) {
+        if (*sub != vmsd && needs_fresh_device(*sub)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 DeviceSaveState* device_save_kind(DeviceSnapshotKind kind, char** names)
 {
     DeviceSaveState* dss = g_new0(DeviceSaveState, 1);
     SaveStateEntry* se;
+    static bool warned_unsupported = false;
+    bool found_unsupported = false;
 
     dss->kind = DEVICE_SAVE_KIND_FULL;
     dss->save_buffer = g_new(uint8_t, QEMU_FILE_RAM_LIMIT);
@@ -55,7 +82,7 @@ DeviceSaveState* device_save_kind(DeviceSnapshotKind kind, char** names)
     {
         int ret;
 
-        if (se->is_ram) {
+        if (qemu_savevm_se_iterable(se)) {
             continue;
         }
         if (!strcmp(se->idstr, "globalstate")) {
@@ -76,15 +103,24 @@ DeviceSaveState* device_save_kind(DeviceSnapshotKind kind, char** names)
             break;
         }
 
-        // SYX_PRINTF("Saving section %s...\n", se->idstr);
+        if (se->vmsd && needs_fresh_device(se->vmsd)) {
+            if (!warned_unsupported) {
+                warn_report("syx: the state of %s cannot be restored and is "
+                            "not part of snapshots", se->idstr);
+            }
+            found_unsupported = true;
+            continue;
+        }
 
-        ret = vmstate_save(f, se, NULL);
+        ret = vmstate_save(f, se, NULL, &error_abort);
 
         if (ret) {
             SYX_PRINTF("Device save all error: %d\n", ret);
             abort();
         }
     }
+
+    warned_unsupported |= found_unsupported;
 
     qemu_put_byte(f, QEMU_VM_EOF);
 
@@ -127,10 +163,13 @@ char** device_list_all(void)
     size_t i = 0;
     QTAILQ_FOREACH(se, &savevm_state.handlers, entry)
     {
-        if (se->is_ram) {
+        if (qemu_savevm_se_iterable(se)) {
             continue;
         }
         if (!strcmp(se->idstr, "globalstate")) {
+            continue;
+        }
+        if (se->vmsd && needs_fresh_device(se->vmsd)) {
             continue;
         }
 

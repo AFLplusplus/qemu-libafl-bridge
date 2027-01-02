@@ -79,9 +79,6 @@ config NE2000_ISA
 config OPENCORES_ETH
     bool
 
-config XGMAC
-    bool
-
 config ALLWINNER_EMAC
     bool
 
@@ -159,4 +156,9 @@ config CAN_CTUCANFD_PCI
     bool
     default y if PCI_DEVICES
     depends on PCI && CAN_CTUCANFD
+    select CAN_BUS
+
+config CAN_FLEXCAN
+    bool
+    depends on IMX_CCM
     select CAN_BUS

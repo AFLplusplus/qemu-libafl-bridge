@@ -25,6 +25,11 @@ config PCI_TESTDEV
     default y if TEST_DEVICES
     depends on PCI
 
+config IOMMU_TESTDEV
+    bool
+    default y if TEST_DEVICES
+    depends on PCI
+
 config EDU
     bool
     default y if TEST_DEVICES
@@ -84,17 +89,50 @@ config IVSHMEM_FLAT_DEVICE
 config ECCMEMCTL
     bool
 
-config IMX
+config IMX_CCM
     bool
-    select PTIMER
-    select SSI
-    select USB_EHCI_SYSBUS
+
+config IMX_RNG
+    bool
+
+config FSL_IMX25_CCM
+    bool
+    select IMX_CCM
+
+config FSL_IMX31_CCM
+    bool
+    select IMX_CCM
+
+config FSL_IMX6_CCM
+    bool
+    select IMX_CCM
+
+config FSL_IMX6_SRC
+    bool
+
+config FSL_IMX6UL_CCM
+    bool
+    select IMX_CCM
+
+config FSL_IMX7_CCM
+    bool
+    select IMX_CCM
+
+config FSL_IMX7_GPR
+    bool
+
+config FSL_IMX7_SNVS
+    bool
+
+config FSL_IMX7_SRC
+    bool
 
 config FSL_IMX8MP_ANALOG
     bool
 
 config FSL_IMX8MP_CCM
     bool
+    select IMX_CCM
 
 config STM32_RCC
     bool
@@ -120,6 +158,15 @@ config STM32L4X5_RCC
 config MIPS_ITU
     bool
     depends on TCG
+
+config RISCV_MIPS_CMGCR
+    bool
+
+config RISCV_MIPS_CPC
+    bool
+
+config RISCV_MIPS_CPS
+    bool
 
 config MPS2_FPGAIO
     bool
@@ -240,4 +287,19 @@ config IOSB
 config XLNX_VERSAL_TRNG
     bool
 
+config XLNX_ZYNQ_DDRC
+    bool
+
+config AXIADO_CLK
+    bool
+
+config K230_DECOMP_GZIP
+    bool
+
+config SOPHGO_CV1800B_CLK
+    bool
+
 source macio/Kconfig
+
+config QCOM_QDSP6SS_CLK
+    bool

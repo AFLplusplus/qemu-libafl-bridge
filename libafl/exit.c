@@ -3,6 +3,7 @@
 #include "tcg/tcg.h"
 #include "tcg/tcg-op-common.h"
 #include "exec/cpu-common.h"
+#include "accel/tcg/cpu-loop.h"
 
 #include "libafl/exit.h"
 #include "libafl/defs.h"
